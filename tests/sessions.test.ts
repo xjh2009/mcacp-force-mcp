@@ -1,3 +1,4 @@
+import { McacpConfigSchema } from '../src/types/config.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -64,6 +65,37 @@ describe('SessionManager', () => {
 
   afterEach(() => {
     try { rmSync(tempDir, { recursive: true, force: true }); } catch {}
+  });
+
+  it('preserves defaults, caller overrides and forced servers across reloads', async () => {
+    const local = [{ name: 'local', command: 'node', env: [{ name: 'MODE', value: 'test' }] }];
+    const remote = [{ type: 'sse' as const, name: 'events', url: 'https://example.org/sse',
+      headers: [{ name: 'X-Test', value: 'demo' }] }];
+    const id = 'agent-1';
+    const handle = handles.get(id)!;
+    handle.capabilities.loadSession = true;
+    config.agent_servers = McacpConfigSchema.parse({
+      agent_servers: { [id]: { mcpServers: local } },
+    }).agent_servers;
+    const mgr = new SessionManager(config, lifecycle);
+    const { sessionId } = await mgr.newSession(id, tempDir);
+    expect(handle.transport.request).toHaveBeenLastCalledWith('session/new', { cwd: tempDir, mcpServers: local });
+    expect(mgr.listSessions(id)[0]).not.toHaveProperty('mcpServers');
+    mgr.closeSession(sessionId);
+    const check = async (expected: unknown[], requested?: typeof remote) => {
+      await new SessionManager(config, lifecycle).loadSession(id, sessionId, tempDir, requested);
+      expect(handle.transport.request).toHaveBeenLastCalledWith('session/load', {
+        cwd: tempDir, sessionId, mcpServers: expected,
+      });
+    };
+    await check(remote, remote);
+    await check(remote);
+    await check([], []);
+    await check([]);
+    config.agent_servers[id].mcpMode = 'force';
+    await check(local, remote);
+    await mgr.newSession(id, tempDir, remote);
+    expect(handle.transport.request).toHaveBeenLastCalledWith('session/new', { cwd: tempDir, mcpServers: local });
   });
 
   it('newSession creates an active session and saves a file', async () => {

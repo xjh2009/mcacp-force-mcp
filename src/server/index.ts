@@ -1,3 +1,4 @@
+import { McpServerConfigSchema } from '../types/tools.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { ElicitRequestFormParams } from '@modelcontextprotocol/sdk/types.js';
@@ -13,7 +14,7 @@ import { PromptHandler } from '../sessions/prompt.js';
 import { PermissionEngine } from '../permissions/index.js';
 import { AgentRequestHandler } from '../acp/agent-requests.js';
 import { appendFeedback, readFeedback } from '../feedback/index.js';
-import type { ContentBlock, McpServer as AcpMcpServer } from '../types/acp.js';
+import type { ContentBlock } from '../types/acp.js';
 
 export async function createServer(configPath?: string) {
   const config = loadConfig(configPath);
@@ -173,15 +174,12 @@ export async function createServer(configPath?: string) {
     {
       agentId: z.string().describe('ID of the initialized agent'),
       cwd: z.string().describe('Working directory for the session'),
-      mcpServers: z.array(z.union([
-        z.object({ name: z.string(), command: z.string(), args: z.array(z.string()).optional() }),
-        z.object({ type: z.literal('http'), name: z.string(), url: z.string() }),
-      ])).optional().describe('MCP servers to make available to the agent'),
+      mcpServers: z.array(McpServerConfigSchema).optional().describe('MCP servers to make available to the agent'),
       permissionPolicy: z.enum(['elicit', 'allow_all', 'deny_all', 'operator']).optional()
         .describe('Permission policy: elicit, allow_all, deny_all, or operator'),
     },
     async ({ agentId, cwd, mcpServers, permissionPolicy }) => {
-      const result = await sessions.newSession(agentId, cwd, mcpServers as AcpMcpServer[] | undefined, permissionPolicy);
+      const result = await sessions.newSession(agentId, cwd, mcpServers, permissionPolicy);
       agentRequests.registerSession(result.sessionId, cwd);
       return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }] };
     },
@@ -194,13 +192,10 @@ export async function createServer(configPath?: string) {
       agentId: z.string().describe('ID of the initialized agent'),
       sessionId: z.string().describe('Session ID to resume'),
       cwd: z.string().describe('Working directory'),
-      mcpServers: z.array(z.union([
-        z.object({ name: z.string(), command: z.string(), args: z.array(z.string()).optional() }),
-        z.object({ type: z.literal('http'), name: z.string(), url: z.string() }),
-      ])).optional(),
+      mcpServers: z.array(McpServerConfigSchema).optional(),
     },
     async ({ agentId, sessionId, cwd, mcpServers }) => {
-      const result = await sessions.loadSession(agentId, sessionId, cwd, mcpServers as AcpMcpServer[] | undefined);
+      const result = await sessions.loadSession(agentId, sessionId, cwd, mcpServers);
       agentRequests.registerSession(result.sessionId, cwd);
       return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }] };
     },

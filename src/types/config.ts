@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { McpServerConfigSchema } from './tools.js';
 
 export const PermissionPolicySchema = z.enum(['elicit', 'allow_all', 'deny_all', 'operator']);
 export type PermissionPolicy = z.infer<typeof PermissionPolicySchema>;
@@ -18,6 +19,8 @@ export const AgentServerSchema = z.object({
   permissionPolicy: PermissionPolicySchema.optional(),
   /** Custom install path override */
   installPath: z.string().optional(),
+  mcpServers: z.array(McpServerConfigSchema).optional(),
+  mcpMode: z.enum(['default', 'force']).optional(),
 });
 export type AgentServer = z.infer<typeof AgentServerSchema>;
 

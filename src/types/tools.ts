@@ -19,7 +19,7 @@ export interface ToolDefinition {
  *
  * Two variants:
  *  - stdio: launch a local process (command + optional args / env)
- *  - http:  connect to a remote server over HTTP/SSE (url + optional headers)
+ *  - http/sse:  connect to a remote server over HTTP/SSE (url + optional headers)
  */
 export const McpServerConfigSchema = z.union([
   z.object({
@@ -32,7 +32,7 @@ export const McpServerConfigSchema = z.union([
       .describe('Extra environment variables passed to the process.'),
   }),
   z.object({
-    type: z.literal('http'),
+    type: z.enum(['http', 'sse']),
     name: z.string().describe('Unique display name for this MCP server.'),
     url: z.string().url().describe('Base URL of the HTTP/SSE MCP server.'),
     headers: z

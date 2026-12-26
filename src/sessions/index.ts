@@ -1,3 +1,5 @@
+import { getAgentConfig } from '../config/index.js';
+import { McpServerConfigSchema } from '../types/tools.js';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { resolve, join, sep, dirname } from 'node:path';
 import type { McacpConfig, PermissionPolicy } from '../types/config.js';
@@ -13,6 +15,7 @@ export interface SessionFile {
   createdAt: string;
   lastActiveAt: string;
   closedAt?: string;
+  mcpServers?: McpServer[];
   metadata?: Record<string, unknown>;
 }
 
@@ -58,13 +61,22 @@ export class SessionManager {
     private lifecycle: LifecycleManager,
   ) {}
 
+  private resolveServers(agentId: string, requested?: McpServer[], saved?: McpServer[]): McpServer[] {
+    const agent = getAgentConfig(this.config, agentId);
+    if (agent.mcpMode === 'force') return agent.mcpServers ?? [];
+    if (requested !== undefined) return requested;
+    if (saved !== undefined) return McpServerConfigSchema.array().parse(saved);
+    return agent.mcpServers ?? [];
+  }
+
   async newSession(
     agentId: string, cwd: string, mcpServers?: McpServer[], permissionPolicy?: PermissionPolicy,
   ): Promise<{ sessionId: SessionId; modes?: SessionNewResult['modes'] }> {
     const handle = this.lifecycle.getAgent(agentId);
+    const servers = this.resolveServers(agentId, mcpServers);
     const policy = permissionPolicy ?? this.config.defaultPermissionPolicy;
     const result = await handle.transport.request('session/new', {
-      cwd, mcpServers: mcpServers ?? [],
+      cwd, mcpServers: servers,
     }) as SessionNewResult;
 
     this.activeSessions.set(result.sessionId, {
@@ -74,7 +86,7 @@ export class SessionManager {
     });
     handle.activeSessions.add(result.sessionId);
     this.saveSessionFile({
-      sessionId: result.sessionId, agentId, cwd, permissionPolicy: policy,
+      sessionId: result.sessionId, agentId, cwd, permissionPolicy: policy, mcpServers: servers,
       createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(),
     });
     this.lifecycle.touchActivity(agentId);
@@ -88,11 +100,12 @@ export class SessionManager {
     if (!handle.capabilities.loadSession) {
       throw new Error(`Agent "${agentId}" does not support loading sessions`);
     }
+    const file = this.readSessionFile(agentId, sessionId);
+    const servers = this.resolveServers(agentId, mcpServers, file?.mcpServers);
     const result = await handle.transport.request('session/load', {
-      sessionId, cwd, mcpServers: mcpServers ?? [],
+      sessionId, cwd, mcpServers: servers,
     }) as SessionLoadResult;
 
-    const file = this.readSessionFile(agentId, sessionId);
     const policy = file?.permissionPolicy ?? this.config.defaultPermissionPolicy;
     this.activeSessions.set(sessionId, {
       sessionId, agentId, permissionPolicy: policy, pendingPermission: null,
@@ -101,7 +114,7 @@ export class SessionManager {
     });
     handle.activeSessions.add(sessionId);
     this.saveSessionFile({
-      sessionId, agentId, cwd, permissionPolicy: policy,
+      sessionId, agentId, cwd, permissionPolicy: policy, mcpServers: servers,
       createdAt: file?.createdAt ?? new Date().toISOString(),
       lastActiveAt: new Date().toISOString(),
     });
@@ -116,7 +129,11 @@ export class SessionManager {
     const results: SessionFile[] = [];
     try {
       for (const f of readdirSync(sessionsDir).filter(f => f.endsWith('.json'))) {
-        try { results.push(JSON.parse(readFileSync(join(sessionsDir, f), 'utf-8'))); } catch {}
+        try {
+          const file: SessionFile = JSON.parse(readFileSync(join(sessionsDir, f), 'utf-8'));
+          delete file.mcpServers;
+          results.push(file);
+        } catch {}
       }
     } catch {}
     return results;
@@ -186,7 +203,7 @@ export class SessionManager {
   private saveSessionFile(file: SessionFile): void {
     const filePath = this.sessionFilePath(file.agentId, file.sessionId);
     mkdirSync(dirname(filePath), { recursive: true });
-    writeFileSync(filePath, JSON.stringify(file, null, 2));
+    writeFileSync(filePath, JSON.stringify(file, null, 2), { mode: 0o600 });
   }
 
   private readSessionFile(agentId: string, sessionId: SessionId): SessionFile | null {

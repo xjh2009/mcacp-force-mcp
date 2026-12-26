@@ -73,6 +73,36 @@ The `agent_servers` key matches the Zed and JetBrains ACP config format:
 - `permissionPolicy` (`elicit` | `allow_all` | `deny_all` | `operator`) — per-agent default
 - `installPath` (string) — custom binary install location
 
+## Per-agent MCP servers
+
+```json
+{
+  "agent_servers": {
+    "opencode": {
+      "command": "opencode",
+      "args": ["acp"],
+      "mcpMode": "force",
+      "mcpServers": [
+        {"name":"local","command":"node","args":["/tools/server.js"],"env":[{"name":"MODE","value":"read"}]},
+        {"name":"remote","type":"http","url":"https://example.org/mcp","headers":[{"name":"X-Team","value":"demo"}]},
+        {"name":"events","type":"sse","url":"https://example.org/sse","headers":[]}
+      ]
+    }
+  }
+}
+```
+
+Both settings are optional. In `default` mode (also used when omitted), an explicit
+list wins, including `[]`. Otherwise `load_session` reuses the last saved list.
+New sessions and older files without a list fall back to the agent configuration,
+then `[]`. In `force` mode both tools always send the current configured list
+(or `[]` if absent). This controls ACP requests only. Agents may load their own tools.
+
+Use transports supported by the agent. Keep `sessionDir` private and outside
+untrusted repositories. Successful calls store the effective list in plaintext,
+including environment values and headers. Avoid embedding secrets. Session
+listings omit the list.
+
 ## Registering Local Agents
 
 To add a local or custom ACP agent, add it to `agent_servers` in your config:

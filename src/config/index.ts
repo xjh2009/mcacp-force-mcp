@@ -124,6 +124,8 @@ export function getAgentConfig(config: McacpConfig, agentId: string) {
     command: entry?.command,
     args: entry?.args,
     env: entry?.env,
+    mcpServers: entry?.mcpServers,
+    mcpMode: entry?.mcpMode ?? 'default',
   };
 }
 
